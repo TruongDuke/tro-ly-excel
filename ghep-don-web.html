@@ -50,7 +50,6 @@
   <div class="bang" id="moc" hidden></div>
 
   <div class="tuy">
-    <label>Kho OL (ưu tiên 5): giữ lại <input type="number" id="giu" value="1" min="0"> cái mỗi mã</label><br>
     <label>Gọi xác nhận: đơn từ <input type="number" id="nguong" value="3" min="2"> sản phẩm trở lên</label>,
     <label>xét trong <input type="number" id="ngay" value="5" min="1"> ngày gần nhất</label>
   </div>
@@ -67,7 +66,7 @@
     <p><b>Khách miền Bắc (tỉnh khác):</b> CH cùng tỉnh → kho OL Hà Nội (5) → kho tổng (4, 6) → CH 0, 1 → CH miền Bắc → CH miền Trung → CH miền Nam → kho OL Sài Gòn (7).</p>
     <p><b>Khách miền Trung:</b> CH cùng tỉnh → kho OL Hà Nội (5) → kho tổng (4, 6) → CH 0, 1 → CH miền Trung → CH miền Bắc → CH miền Nam → kho OL Sài Gòn (7).</p>
     <p><b>Khách miền Nam:</b> CH cùng tỉnh → kho OL Sài Gòn (7) → CH miền Nam → kho OL Hà Nội (5) → kho tổng (4, 6) → CH 0, 1 → CH miền Trung → CH miền Bắc.</p>
-    <p>Cùng một bước: kho tồn cuối kỳ cao hơn lấy trước. Đơn đặt trước được giữ hàng trước. Sheet "Sàn + tiktok" không dùng cho đơn web.</p>
+    <p>Cùng một bước: kho tồn cuối kỳ cao hơn lấy trước. Đơn đặt trước được giữ hàng trước. Kho OL (5, 7) được lấy đến cái cuối cùng. Sheet "Sàn + tiktok" không dùng cho đơn web.</p>
   </details>
 </main>
 <script>/*! xlsx.js (C) 2013-present SheetJS -- http://sheetjs.com */
@@ -395,9 +394,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /* ---------- Xử lý chính ---------- */
   // cacFile: [{ten, rows}], tonRows: sheet tồn
-  // tuyChon: {giuLaiKhoOL, moc: {idDãy: "mã đã xử lý cuối"}, nguongSL, soNgay}
+  // tuyChon: {moc: {idDãy: "mã đã xử lý cuối"}, nguongSL, soNgay}
   function xuLy(cacFile, tonRows, tuyChon) {
-    const { giuLaiKhoOL: giuLai = 1, moc = {}, nguongSL = 3, soNgay = 5 } = tuyChon || {};
+    const { moc = {}, nguongSL = 3, soNgay = 5 } = tuyChon || {};
     const { ton, loi, sizeCuaSku } = docTon(tonRows);
     const { tatCa, trung, huy, thongKeFile, soFile } = gomDon(cacFile);
 
@@ -425,8 +424,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const ds = ton.get(khoaSku(d.sku)) || [];
       const daDung = khoCuaDon.get(d.ma) || new Set();
       khoCuaDon.set(d.ma, daDung);
-      const lay = k => Math.max(0, k.ton - (k.ut === 5 ? giuLai : 0));
-      const ungVien = ds.map(k => ({ k, h: hang(k, tinhKhach) })).filter(x => lay(x.k) > 0)
+      const ungVien = ds.map(k => ({ k, h: hang(k, tinhKhach) })).filter(x => x.k.ton > 0)
         .sort((a, b) => a.h - b.h || b.k.ton - a.k.ton
           || (daDung.has(b.k.kho) - daDung.has(a.k.kho)) // tồn bằng nhau: gom chung kho trong 1 đơn
           || a.k.kho.localeCompare(b.k.kho));
@@ -434,7 +432,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       d.phan = [];
       for (const { k } of ungVien) {
         if (con <= 0) break;
-        const n = Math.min(con, lay(k));
+        const n = Math.min(con, k.ton);
         if (n <= 0) continue;
         d.phan.push({ kho: k.kho, tinh: k.tinh, ut: k.ut, sl: n, truoc: k.ton });
         k.ton -= n;
@@ -462,7 +460,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (tach) kiemTra.push(['Tách kho', d.ma, d.sku, d.sl, d.tinhNhan,
         d.phan.map(p => p.kho + ' x' + p.sl).join(' + ') + (d.thieu ? ' + thiếu ' + d.thieu : '')]);
       if (d.thieu > 0) {
-        const lyDo = !d.coTrongTon ? 'SKU không còn tồn trong file' : 'Không đủ tồn được phép lấy';
+        const lyDo = !d.coTrongTon ? 'SKU không còn tồn trong file' : 'Không đủ tồn';
         ketQua.push({ o: mau.concat(['', d.thieu, '', '', '', ghep('THIẾU HÀNG: ' + lyDo, goi)]), loai: 'thieu' });
         kiemTra.push(['Thiếu hàng', d.ma, d.sku, d.thieu, d.tinhNhan, lyDo]);
       }
@@ -627,7 +625,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   ganO($('oTon'), $('fTon'), chonTon);
   window.addEventListener('dragover', e => e.preventDefault());
   window.addEventListener('drop', e => e.preventDefault());
-  ['giu', 'nguong', 'ngay'].forEach(id => $(id).addEventListener('input', capNhat));
+  ['nguong', 'ngay'].forEach(id => $(id).addEventListener('input', capNhat));
 
   const doi = () => new Promise(r => setTimeout(r, 50));
   $('chay').addEventListener('click', async () => {
@@ -640,7 +638,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const moc = {};
       $('moc').querySelectorAll('input').forEach(i => moc[i.dataset.id] = i.value);
       const kq = GhepDon.xuLy(cacFile, tonRows,
-        { giuLaiKhoOL: soO('giu', 1, 0), nguongSL: soO('nguong', 3, 2), soNgay: soO('ngay', 5, 1), moc });
+        { nguongSL: soO('nguong', 3, 2), soNgay: soO('ngay', 5, 1), moc });
       ketQuaXlsx = GhepDon.taoExcel(XLSX, kq);
       const t = kq.tong;
       $('tt').textContent = `Xong: ${t.file} file, ${t.don} đơn mới, ${t.sp} sản phẩm. Đơn đã xử lý bỏ qua: ${t.donDaXuLy}. Khách cần gọi xác nhận: ${t.khachCanGoi}. Thiếu hàng: ${t.thieu}. Dòng phải tách kho: ${t.tach}. Đơn trùng đã bỏ: ${t.trung} dòng. Đơn huỷ đã bỏ: ${t.huy} dòng.`;
