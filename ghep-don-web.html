@@ -55,7 +55,7 @@
 
   <div class="bang" id="moc" hidden></div>
 
-  <p><b>3. Đơn sàn + TikTok</b> (không có thì để trống). Trên file Drive, bôi đen <b>từ cột Mã size đến cột SL</b>, copy rồi dán vào ô của miền. Muốn bỏ đơn huỷ thì bôi đen từ cột Trạng thái đến cột SL.</p>
+  <p><b>3. Đơn sàn + TikTok</b> (không có thì để trống). Trên file Drive, bôi đen <b>từ cột đầu tiên (cột A) đến cột SL</b>, copy rồi dán vào ô của miền. Công cụ tự lấy mã đơn, pháp nhân, SKU, SL và bỏ qua đơn huỷ.</p>
   <div class="san">
     <div><label for="sanbac">Miền Bắc</label><textarea id="sanbac" spellcheck="false" placeholder="Dán vào đây"></textarea>
       <div class="ra" id="rabac" hidden><label for="kqbac">Mã kho, đúng thứ tự dòng đã dán</label><textarea id="kqbac" readonly></textarea><button type="button" data-o="kqbac">Copy mã kho miền Bắc</button></div></div>
@@ -71,6 +71,7 @@
   <button id="chay" disabled>Ghép đơn và lấy kho</button>
   <div id="tt" role="status"></div>
   <button id="tai" hidden>Tải file Excel</button>
+  <button id="taiOL" hidden>Tải file lấy hàng kho OL</button>
   <div id="goi"></div>
   <div class="bang" id="bang" hidden></div>
 
@@ -78,7 +79,7 @@
     <summary>Thứ tự lấy kho đang áp dụng</summary>
     <p><b>Đơn web miền Bắc, miền Trung:</b> CH cùng tỉnh còn từ 2 cái → kho OL (5) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
     <p><b>Đơn web Hà Nội:</b> như trên, bỏ bước CH cùng tỉnh.</p>
-    <p><b>Đơn web miền Nam:</b> CH cùng tỉnh còn từ 2 cái → kho OL Sài Gòn (7) → CH Sài Gòn (8 rồi 2) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
+    <p><b>Đơn web miền Nam:</b> CH cùng tỉnh còn từ 2 cái (không tính kho 8) → kho OL Sài Gòn (7) → CH Sài Gòn (8 rồi 2) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
     <p><b>Sàn + TikTok miền Bắc:</b> 5 → 6 → 4 → 0 → 1. <b>Miền Nam:</b> 7 → 8. Hết các kho này thì báo thiếu.</p>
     <p>Cùng một bước: kho tồn cuối kỳ cao hơn lấy trước. Ưu tiên một kho đủ cả số lượng, không kho nào đủ mới tách. Sàn + TikTok được giữ hàng trước, rồi đến đơn web theo thứ tự đặt. Đơn huỷ không lấy kho.</p>
   </details>
@@ -220,12 +221,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /* ---------- Thứ tự ưu tiên ---------- */
   // Trả về bước lấy (số nhỏ lấy trước). Cùng bước thì kho tồn nhiều hơn lấy trước.
-  const LA_CH = [0, 1, 2, 8]; // cửa hàng; 4, 6 là kho tổng; 5, 7 là kho OL
+  // 0, 1, 2: cửa hàng; 4, 6: kho tổng; 5, 7: kho OL; 8: CH miền Nam cấp hàng cho kho 7
   function hang(k, tinhKhach) {
     const mienKhach = vung(tinhKhach), mienKho = vung(k.tinhChuan);
     const nam = mienKhach === 'nam';
-    // CH cùng tỉnh khách còn từ 2 cái. Khách Hà Nội thì lấy kho OL trước.
-    if (LA_CH.includes(k.ut) && tinhKhach !== 'ha noi' && k.tinhChuan === tinhKhach && k.ton >= 2) return 1;
+    // CH cùng tỉnh khách còn từ 2 cái. Khách Hà Nội thì lấy kho OL trước; kho 8 luôn sau kho 7.
+    if ([0, 1, 2].includes(k.ut) && tinhKhach !== 'ha noi' && k.tinhChuan === tinhKhach && k.ton >= 2) return 1;
     if (k.ut === (nam ? 7 : 5)) return 2;                       // kho OL của miền
     if (nam && k.tinhChuan === 'ho chi minh') {                 // CH Sài Gòn: 8 rồi 2
       if (k.ut === 8) return 3;
@@ -273,13 +274,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const dong = String(text || '').replace(/\r/g, '').replace(/\n+$/, '');
     if (!dong.trim()) return [];
     return dong.split('\n').map((d, i) => {
-      let o = d.split('\t').map(chu);
-      if (o.length === 1) o = o[0].split(/\s+/);
-      o = o.filter(Boolean);
-      const r = { dong: i + 1, sku: '', sl: 0, loai: 'ok' };
+      let tho = d.split('\t').map(chu);
+      if (tho.length === 1) tho = tho[0].split(/\s+/);
+      const o = tho.filter(Boolean);
+      const r = { dong: i + 1, maDon: '', phapNhan: '', sku: '', sl: 0, loai: 'ok' };
       if (!o.length) return Object.assign(r, { loai: 'trong' });
+      // Mã đơn TikTok toàn số (pháp nhân cách 4 cột), mã đơn sàn bắt đầu bằng ngày (cách 2 cột)
+      const vt = tho.findIndex(c => /^\d{15,20}$/.test(c) || /^2\d[01]\d[0-3]\d[A-Z0-9]{6,10}$/.test(c));
+      if (vt >= 0) {
+        r.maDon = tho[vt];
+        const pn = tho[vt + (/^\d+$/.test(r.maDon) ? 4 : 2)] || '';
+        if (/^([A-Z]{2,4}-)?[A-Z]{2,4}$/.test(pn)) r.phapNhan = pn;
+      }
       r.sku = o.find(c => moiSku.has(khoaSku(c)))
-        || o.find(c => /^[A-Za-z0-9][A-Za-z0-9\-/.]{4,}$/.test(c) && /[A-Za-z]/.test(c) && /\d/.test(c)) || '';
+        || o.find(c => c !== r.maDon && /^[A-Za-z0-9][A-Za-z0-9\-/.]{4,}$/.test(c) && /[A-Za-z]/.test(c) && /\d/.test(c)) || '';
       const cuoi = o[o.length - 1];
       if (/^\d{1,3}$/.test(cuoi) && cuoi !== r.sku) r.sl = Number(cuoi);
       if (o.some(c => /^(đã )?(hủy|huỷ)( |$)/i.test(c.normalize('NFC')))) r.loai = 'huy';
@@ -291,12 +299,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function layChoSan(dan, mien, ton) {
     const daDung = new Set();
     return dan.map(r => {
-      const ra = Object.assign({ maKho: '', ghiChu: '', thieu: 0 }, r);
+      const ra = Object.assign({ maKho: '', ghiChu: '', thieu: 0, phan: [] }, r);
       if (r.loai === 'huy') ra.maKho = 'Hủy';
       else if (r.loai === 'sai') { ra.maKho = '?'; ra.ghiChu = 'Không đọc được SKU hoặc số lượng'; }
       else if (r.loai === 'ok') {
         const { phan, thieu } = layKho(ton.get(khoaSku(r.sku)) || [], r.sl, hangSan(mien), daDung);
         ra.thieu = thieu;
+        ra.phan = phan;
         if (!phan.length) { ra.maKho = 'THIẾU'; ra.ghiChu = 'Không còn tồn ở kho được lấy'; }
         else if (phan.length === 1 && !thieu) ra.maKho = phan[0].kho;
         else {
@@ -577,7 +586,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const dongSan = [];
     for (const [mien, ten] of [['bac', 'Miền Bắc'], ['nam', 'Miền Nam']]) {
       for (const r of kqSan[mien]) {
-        dongSan.push([ten, r.dong, r.sku, r.sl || '', r.maKho, r.ghiChu]);
+        dongSan.push([ten, r.dong, r.maDon, r.phapNhan, r.sku, r.sl || '', r.maKho, r.ghiChu]);
         if (r.thieu > 0) kiemTra.push(['Thiếu hàng (sàn ' + ten + ')', 'dòng ' + r.dong, r.sku, r.thieu, '', r.ghiChu]);
         if (r.loai === 'sai') kiemTra.push(['Dòng dán lỗi (sàn ' + ten + ')', 'dòng ' + r.dong, r.sku, '', '', r.ghiChu]);
       }
@@ -591,10 +600,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       i + 1, n.sdt, d.ten, n.lyDo, d.ma, d.ngay, d.sku, d.sl, d.moi ? 'Đơn mới' : 'Đã xử lý', thanhToan(d).nhan, d.ghiChu
     ])));
 
+    // Hàng phải lấy ở kho OL (5: miền Bắc, 7: miền Nam), gộp cả sàn và web
+    const layOL = { bac: [], nam: [] };
+    const ghiOL = (phan, maDon, phapNhan, sku, nguon) => phan.forEach(p => {
+      const mien = p.ut === 5 ? 'bac' : p.ut === 7 ? 'nam' : '';
+      if (mien) layOL[mien].push([maDon, phapNhan, khoaSku(sku), p.sl, p.kho, nguon]);
+    });
+    for (const r of kqSan.bac.concat(kqSan.nam)) ghiOL(r.phan, r.maDon, r.phapNhan, r.sku, 'Sàn + TikTok');
+    for (const d of xuat) if (!d.huy) ghiOL(d.phan, d.ma, '', d.sku, 'Web');
+    const soSanh = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+    for (const ds of Object.values(layOL)) ds.sort((a, b) => soSanh(a[4], b[4]) || soSanh(a[2], b[2]) || soSanh(a[0], b[0]));
     const demDon = ds => new Set(ds.map(d => d.ma)).size;
     const sanOk = kqSan.bac.concat(kqSan.nam);
     return {
-      tieuDe: MAU.concat(THEM), ketQua, kiemTra, thongKeFile, goiXacNhan, san: kqSan, dongSan,
+      tieuDe: MAU.concat(THEM), ketQua, kiemTra, thongKeFile, goiXacNhan, san: kqSan, dongSan, layOL,
       tong: {
         file: soFile,
         khachCanGoi: nhomGoi.length,
@@ -607,6 +626,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         trung: trung.length,
         huy: demDon(huy.filter(d => d.moi)),
         sanDong: sanOk.filter(r => r.loai === 'ok').length,
+        sanThieuMaDon: sanOk.filter(r => r.loai === 'ok' && !r.maDon).length,
+        olBac: layOL.bac.reduce((s, r) => s + r[3], 0),
+        olNam: layOL.nam.reduce((s, r) => s + r[3], 0),
         sanThieu: sanOk.reduce((s, r) => s + r.thieu, 0),
         sanSai: sanOk.filter(r => r.loai === 'sai').length
       }
@@ -662,14 +684,40 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     them('Gọi xác nhận', [['STT khách', 'Số điện thoại', 'Tên', 'Lý do', 'Mã đơn hàng', 'Ngày đặt', 'SKU', 'SL', 'Tình trạng', 'Thanh toán', 'Ghi chú'], ...kq.goiXacNhan],
       [10, 14, 22, 50, 14, 26, 20, 6, 11, 18, 30]);
-    if (kq.dongSan.length) them('Sàn + TikTok', [['Miền', 'Dòng dán', 'SKU', 'SL', 'Mã kho lấy', 'Ghi chú'], ...kq.dongSan], [11, 9, 22, 6, 34, 34]);
+    if (kq.dongSan.length) them('Sàn + TikTok', [['Miền', 'Dòng dán', 'Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Mã kho lấy', 'Ghi chú'], ...kq.dongSan], [11, 9, 22, 11, 22, 6, 34, 34]);
     them('Cần kiểm tra', [['Loại', 'Mã đơn hàng', 'SKU', 'Số lượng', 'Tỉnh nhận', 'Chi tiết'], ...kq.kiemTra],
       [20, 14, 20, 10, 18, 70]);
     them('File đã ghép', [['Tên file', 'Loại', 'Số đơn', 'Số dòng'], ...kq.thongKeFile], [50, 10, 10, 10]);
     return XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true });
   }
 
-  const api = { xuLy, gomDon, timDayMa, docMoc, docSheetTon, docFileDon, taoExcel, hang, chuanTinh };
+  // File lấy hàng kho OL: bên trái là từng dòng, bên phải là cột phụ cộng tổng theo mã
+  function taoFileOL(XLSX, kq) {
+    const wb = XLSX.utils.book_new();
+    for (const [mien, ten] of [['bac', 'Miền Bắc'], ['nam', 'Miền Nam']]) {
+      const ds = kq.layOL[mien];
+      const tong = new Map();
+      ds.forEach(r => tong.set(r[2], (tong.get(r[2]) || 0) + r[3]));
+      const ma = [...tong].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
+      const cuoi = ds.length + 1, soDong = Math.max(ds.length, ma.length + 1);
+      const aoa = [['Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Kho lấy', 'Nguồn', '', 'Mã (SKU)', 'Tổng SL']];
+      for (let i = 0; i < soDong; i++) {
+        const trai = ds[i] || ['', '', '', '', '', ''];
+        const phai = i === 0 ? ['TỔNG KHO OL ' + ten.toUpperCase(), ''] : ma[i - 1] ? [ma[i - 1][0], ''] : ['', ''];
+        aoa.push(trai.concat([''], phai));
+      }
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      if (ds.length) {
+        ws.I2 = { t: 'n', v: ds.reduce((s, r) => s + r[3], 0), f: `SUM(D2:D${cuoi})` };
+        ma.forEach(([, n], i) => ws['I' + (i + 3)] = { t: 'n', v: n, f: `SUMIF($C$2:$C$${cuoi},H${i + 3},$D$2:$D$${cuoi})` });
+      } else ws.I2 = { t: 'n', v: 0 };
+      ws['!cols'] = [22, 11, 22, 6, 11, 14, 3, 32, 9].map(wch => ({ wch }));
+      XLSX.utils.book_append_sheet(wb, ws, 'OL ' + ten);
+    }
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true });
+  }
+
+  const api = { taoFileOL, xuLy, gomDon, timDayMa, docMoc, docSheetTon, docFileDon, taoExcel, hang, chuanTinh };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GhepDon = api;
 })(this);
@@ -677,13 +725,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 <script>
 (function () {
   const $ = id => document.getElementById(id);
-  let don = [], tonFile = null, ketQuaXlsx = null;
+  let don = [], tonFile = null, ketQuaXlsx = null, olXlsx = null;
   let cacFile = null, dayMa = [], lanDoc = 0;
 
   function capNhat() {
     $('chay').disabled = !((cacFile || $('sanbac').value.trim() || $('sannam').value.trim()) && tonFile);
     $('rabac').hidden = true; $('ranam').hidden = true;
-    $('tai').hidden = true; $('bang').hidden = true; $('goi').textContent = ''; $('tt').textContent = ''; $('tt').className = '';
+    $('tai').hidden = true; $('taiOL').hidden = true; $('bang').hidden = true; $('goi').textContent = ''; $('tt').textContent = ''; $('tt').className = '';
     ketQuaXlsx = null;
   }
   function baoLoi(e) { $('tt').className = 'loi'; $('tt').textContent = 'Lỗi: ' + e.message; }
@@ -769,7 +817,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const cau = ['Xong.'];
       if (t.file) cau.push(`Web: ${t.file} file, ${t.don} đơn mới, ${t.sp} sản phẩm, ${t.huy} đơn huỷ. Đơn đã xử lý bỏ qua: ${t.donDaXuLy}. Khách cần gọi xác nhận: ${t.khachCanGoi}. Thiếu hàng: ${t.thieu}. Dòng phải tách kho: ${t.tach}. Đơn trùng đã bỏ: ${t.trung} dòng.`);
       if (kq.dongSan.length) cau.push(`Sàn + TikTok: ${t.sanDong} dòng lấy kho, thiếu ${t.sanThieu} sản phẩm, ${t.sanSai} dòng không đọc được.`);
+      cau.push(`Lấy ở kho OL miền Bắc: ${t.olBac} sản phẩm, kho OL miền Nam: ${t.olNam} sản phẩm.`);
+      if (t.sanThieuMaDon) cau.push(`Có ${t.sanThieuMaDon} dòng sàn không có mã đơn, hãy copy từ cột A.`);
       $('tt').textContent = cau.join(' ');
+      olXlsx = GhepDon.taoFileOL(XLSX, kq);
+      $('taiOL').hidden = !(t.olBac + t.olNam);
       for (const mien of ['bac', 'nam']) {
         const ds = kq.san[mien];
         $('ra' + mien).hidden = !ds.length;
@@ -803,14 +855,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     });
   });
 
-  $('tai').addEventListener('click', () => {
+  function taiVe(duLieu, ten) {
     const d = new Date(), z = n => String(n).padStart(2, '0');
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([ketQuaXlsx], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `DH web ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}h${z(d.getMinutes())}.xlsx`;
+    a.href = URL.createObjectURL(new Blob([duLieu], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `${ten} ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}h${z(d.getMinutes())}.xlsx`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  });
+  }
+  $('tai').addEventListener('click', () => taiVe(ketQuaXlsx, 'DH web'));
+  $('taiOL').addEventListener('click', () => taiVe(olXlsx, 'Lay hang kho OL'));
 })();
 </script>
 </body>
