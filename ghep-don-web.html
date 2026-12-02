@@ -94,6 +94,7 @@
     <p><b>Đơn web miền Nam:</b> CH cùng tỉnh còn từ 2 cái (không tính kho 8) → kho OL Sài Gòn (7) → CH Sài Gòn (8 rồi 2) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
     <p><b>Sàn + TikTok miền Bắc:</b> 5 → 6 → 4 → 0 → 1. <b>Miền Nam:</b> 7 → 8. Hết các kho này thì báo thiếu.</p>
     <p><b>Dàn đều cửa hàng (0, 1, 2, 8):</b> mỗi mã chỉ lấy tối đa ở một cửa hàng theo tồn của mã đó: còn 1–3 lấy 1, còn 4–5 lấy 2, còn 6–9 lấy 3, từ 10 lấy 4. Cùng mức ưu tiên thì lấy lần lượt từng cửa hàng. Đủ mức rồi thì lấy thêm ở cửa hàng còn từ 3, sau đó mới sang mức tiếp theo. CH 1 được ưu tiên khi tồn từ 4. Hết các nơi trên mới lấy nốt ở chỗ còn hàng. Kho OL và kho tổng không giới hạn.</p>
+    <p><b>Kho còn 1 cái:</b> trừ hai kho OL (lấy đến cái cuối), kho còn 1 cái được xếp sau mọi kho còn từ 2 cái; chỉ khi nơi nào cũng còn 1 mới lấy theo thứ tự ưu tiên thường.</p>
     <p>Với kho OL và kho tổng cùng một bước: tồn cao hơn lấy trước. Ưu tiên một kho đủ cả số lượng, không kho nào đủ mới tách. Đơn web lấy trước, sàn + TikTok nhận phần còn lại (hàng đã lấy được nhớ trong phiên). Đơn huỷ không lấy kho.</p>
   </details>
 </main>
@@ -262,7 +263,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   // Sàn + TikTok: chỉ lấy ở các kho dưới đây, theo đúng thứ tự
   const THU_TU_SAN = { bac: [5, 6, 4, 0, 1], nam: [7, 8] };
-  const hangSan = mien => k => { const i = THU_TU_SAN[mien].indexOf(k.ut); return i < 0 ? null : i; };
+  const hangSan = mien => k => { const i = THU_TU_SAN[mien].indexOf(k.ut); return i < 0 ? null : 10 + i; };
 
   /* Dàn đều giữa các cửa hàng (0, 1, 2, 8): mỗi mã chỉ lấy tối đa vài cái ở một cửa hàng */
   const CUA_HANG = [0, 1, 2, 8];
@@ -282,7 +283,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function layKho(ds, sl, thuHang, daDung) {
     const daLay = k => CUA_HANG.includes(k.ut) ? k.daLay : 0;
     const ungVien = ds.filter(k => k.ton > 0).map(k => ({ k, h: thuHang(k, sl) })).filter(x => x.h !== null)
-      .map(x => ({ k: x.k, h: buocDanDeu(x.k, x.h, sl) }))
+      .map(x => ({ k: x.k, h: buocDanDeu(x.k, x.h, sl) + (x.k.ton <= 1 && x.k.ut !== 5 && x.k.ut !== 7 ? 200 : 0) }))
       .sort((a, b) => a.h - b.h || daLay(a.k) - daLay(b.k) || b.k.ton - a.k.ton
         || (daDung.has(b.k.kho) - daDung.has(a.k.kho)) // tồn bằng nhau: gom chung kho trong 1 đơn
         || a.k.kho.localeCompare(b.k.kho));
@@ -655,10 +656,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const dongSan = [];
     for (const [mien, ten] of [['bac', 'Miền Bắc'], ['nam', 'Miền Nam']]) {
       for (const r of kqSan[mien]) {
-        dongSan.push([ten, r.dong, r.maDon, r.phapNhan, r.sku, r.sl || '', r.maKho, r.ghiChu]);
+        dongSan.push([ten, r.dong, r.maDon, r.phapNhan, r.sku, r.sl || '', r.maKho, 0, r.phan.map(p => p.truoc).join(' + '), r.ghiChu]);
         if (r.thieu > 0) kiemTra.push(['Thiếu hàng (sàn ' + ten + ')', 'dòng ' + r.dong, r.sku, r.thieu, '', r.ghiChu]);
         if (r.loai === 'sai') kiemTra.push(['Dòng dán lỗi (sàn ' + ten + ')', 'dòng ' + r.dong, r.sku, '', '', r.ghiChu]);
       }
+    }
+    {
+      // ĐẾM MÃ: tổng số lượng của cùng SKU đã lấy được (bỏ dòng THIẾU, Hủy, lỗi)
+      const duoc = r => !['THIẾU', 'Hủy', '?', ''].includes(r[6]);
+      const tongSku = new Map();
+      dongSan.forEach(r => { if (duoc(r)) tongSku.set(khoaSku(r[4]), (tongSku.get(khoaSku(r[4])) || 0) + (Number(r[5]) || 0)); });
+      dongSan.forEach(r => { r[7] = tongSku.get(khoaSku(r[4])) || 0; });
     }
     huy.filter(d => !d.moi).forEach(d => kiemTra.push(['Đã xử lý, nay báo hủy', d.ma, d.sku, d.sl, d.tinhNhan, d.file]));
     trung.forEach(x => kiemTra.push(['Đơn trùng (đã bỏ)', x[0], x[1], '', '', 'Có ở ' + x[3] + ' và ' + x[2]]));
@@ -804,7 +812,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     them('Gọi xác nhận', [['STT khách', 'Số điện thoại', 'Tên', 'Lý do', 'Mã đơn hàng', 'Ngày đặt', 'SKU', 'SL', 'Tình trạng', 'Thanh toán', 'Ghi chú'], ...kq.goiXacNhan],
       [10, 14, 22, 50, 14, 26, 20, 6, 11, 18, 30]);
-    if (kq.dongSan.length) them('Sàn + TikTok', [['Miền', 'Dòng dán', 'Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Mã kho lấy', 'Ghi chú'], ...kq.dongSan], [11, 9, 22, 11, 22, 6, 34, 34]);
+    if (kq.dongSan.length) {
+      const ds = kq.dongSan, cuoi = ds.length + 1;
+      const w3 = them('Sàn + TikTok', [['Miền', 'Dòng dán', 'Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Mã kho lấy', 'ĐẾM MÃ', 'Tồn của mã (trước khi lấy)', 'Ghi chú'], ...ds], [11, 9, 22, 11, 22, 6, 34, 9, 16, 34]);
+      // công thức: tổng SL của cùng SKU, không tính dòng THIẾU / Hủy / lỗi
+      ds.forEach((r, i) => w3['H' + (i + 2)] = { t: 'n', v: r[7], f: `SUMIFS($F$2:$F$${cuoi},$E$2:$E$${cuoi},E${i + 2},$G$2:$G$${cuoi},"<>THIẾU",$G$2:$G$${cuoi},"<>Hủy",$G$2:$G$${cuoi},"<>?")` });
+    }
     them('Cần kiểm tra', [['Loại', 'Mã đơn hàng', 'SKU', 'Số lượng', 'Tỉnh nhận', 'Chi tiết'], ...kq.kiemTra],
       [20, 14, 20, 10, 18, 70]);
     them('File đã ghép', [['Tên file', 'Loại', 'Số đơn', 'Số dòng'], ...kq.thongKeFile], [50, 10, 10, 10]);
