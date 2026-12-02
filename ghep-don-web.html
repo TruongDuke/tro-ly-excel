@@ -779,7 +779,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (o) o.z = '0';
       }
     }
-    them('Chi tiết lấy kho', [CHI_TIET, ...kq.chiTiet], [15, 22, 7, 12, 18, 7, 16, 18, 38]);
+    {
+      // Bên phải: cộng tổng số lượng theo từng mã (không tính dòng THIẾU)
+      const ct = kq.chiTiet, cuoi = ct.length + 1;
+      const tong = new Map();
+      ct.forEach(r => { if (r[3] !== 'THIẾU') tong.set(r[1], (tong.get(r[1]) || 0) + r[2]); });
+      const ma = [...tong].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
+      const aoa = [CHI_TIET.concat(['', 'Mã (SKU)', 'Tổng SL lấy'])];
+      for (let i = 0; i < Math.max(ct.length, ma.length + 1); i++) {
+        const trai = ct[i] || CHI_TIET.map(() => '');
+        aoa.push(trai.concat(['', i === 0 ? 'TỔNG TẤT CẢ' : ma[i - 1] ? ma[i - 1][0] : '', '']));
+      }
+      const ws2 = them('Chi tiết lấy kho', aoa, [15, 22, 7, 12, 18, 7, 16, 18, 38, 3, 24, 12]);
+      ws2['!autofilter'] = { ref: `A1:I${cuoi}` };
+      if (ct.length) {
+        const dk = `$D$2:$D$${cuoi},"<>THIẾU"`;
+        ws2.L2 = { t: 'n', v: ma.reduce((a, b) => a + b[1], 0), f: `SUMIFS($C$2:$C$${cuoi},${dk})` };
+        ma.forEach(([, n], i) => ws2['L' + (i + 3)] = { t: 'n', v: n, f: `SUMIFS($C$2:$C$${cuoi},$B$2:$B$${cuoi},K${i + 3},${dk})` });
+      }
+    }
     them('Gọi xác nhận', [['STT khách', 'Số điện thoại', 'Tên', 'Lý do', 'Mã đơn hàng', 'Ngày đặt', 'SKU', 'SL', 'Tình trạng', 'Thanh toán', 'Ghi chú'], ...kq.goiXacNhan],
       [10, 14, 22, 50, 14, 26, 20, 6, 11, 18, 30]);
     if (kq.dongSan.length) them('Sàn + TikTok', [['Miền', 'Dòng dán', 'Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Mã kho lấy', 'Ghi chú'], ...kq.dongSan], [11, 9, 22, 11, 22, 6, 34, 34]);
@@ -930,13 +948,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const moc = {};
       $('moc').querySelectorAll('input').forEach(i => moc[i.dataset.id] = i.value);
       const dungPhien = phien && phien.ton === dauTon() ? phien : null;
-      const kq = GhepDon.xuLy(cacFile || [], tonRows, { nguongSL: soO('nguong', 2, 2), nguongSP: soO('nguongsp', 4, 2), soNgay: soO('ngay', 5, 1), moc,
+      // Web đã lấy rồi (cùng bộ file) mà giờ dán thêm sàn: chỉ lấy sàn, không tính lại web
+      const chuKyWeb = don.map(f => f.name + ':' + f.size).sort().join('|');
+      const daCoWeb = dungPhien && dungPhien.web && dungPhien.webSig && dungPhien.webSig === chuKyWeb;
+      const chiSan = !!(daCoWeb && ($('sanbac').value.trim() || $('sannam').value.trim()));
+      const kq = GhepDon.xuLy(chiSan ? [] : (cacFile || []), tonRows, { nguongSL: soO('nguong', 2, 2), nguongSP: soO('nguongsp', 4, 2), soNgay: soO('ngay', 5, 1), moc,
         san: { bac: $('sanbac').value, nam: $('sannam').value }, phien: dungPhien || {} });
-      phien = Object.assign({ ton: dauTon(), luc: Date.now() }, kq.phienMoi);
+      phien = Object.assign({ ton: dauTon(), luc: Date.now(), webSig: chiSan ? dungPhien.webSig : ((cacFile || []).length ? chuKyWeb : (dungPhien && dungPhien.webSig) || '') }, kq.phienMoi);
       luuMay();
       ketQuaXlsx = GhepDon.taoExcel(XLSX, kq);
       const t = kq.tong;
       const cau = ['Xong.'];
+      if (chiSan) cau.push('Đơn web đã lấy từ trước nên giữ nguyên, lần này chỉ lấy sàn + TikTok.');
       if (t.file) cau.push(`Web: ${t.file} file, ${t.don} đơn mới, ${t.sp} sản phẩm, ${t.huy} đơn huỷ. Đơn đã xử lý bỏ qua: ${t.donDaXuLy}. Khách cần gọi xác nhận: ${t.khachCanGoi}. Thiếu hàng: ${t.thieu}. Dòng phải tách kho: ${t.tach}. Đơn trùng đã bỏ: ${t.trung} dòng.`);
       if (kq.dongSan.length) cau.push(`Sàn + TikTok: ${t.sanDong} dòng lấy kho, thiếu ${t.sanThieu} sản phẩm, ${t.sanSai} dòng không đọc được.`);
       if (dungPhien) cau.push('Đã trừ hàng đã lấy ở các lần trước trong phiên.');
