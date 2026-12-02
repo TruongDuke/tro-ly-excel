@@ -242,8 +242,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const mienKhach = vung(tinhKhach), mienKho = vung(k.tinhChuan);
     const nam = mienKhach === 'nam';
     // CH cùng tỉnh khách còn từ 2 cái. Khách Hà Nội thì lấy kho OL trước; kho 8 luôn sau kho 7.
-    if ([0, 1, 2].includes(k.ut) && tinhKhach !== 'ha noi' && k.tinhChuan === tinhKhach && k.ton >= 2
-      && k.daLay + (sl || 1) <= tranCH(k.tonDau)) return 1;
+    if ([0, 1, 2].includes(k.ut) && tinhKhach !== 'ha noi' && k.tinhChuan === tinhKhach && k.ton >= 2) return 1;
     if (k.ut === (nam ? 7 : 5)) return 2;                       // kho OL của miền
     if (nam && k.tinhChuan === 'ho chi minh') {                 // CH Sài Gòn: 8 rồi 2
       if (k.ut === 8) return 3;
@@ -270,7 +269,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const tranCH = tonDau => tonDau >= 10 ? 4 : tonDau >= 6 ? 3 : tonDau >= 4 ? 2 : 1;
   // h: bước theo thứ tự ưu tiên; trả về bước sau khi tính đến mức tối đa
   function buocDanDeu(k, h, sl) {
-    if (!CUA_HANG.includes(k.ut)) return h;
+    if (!CUA_HANG.includes(k.ut) || h === 1) return h; // CH cùng tỉnh khách: không bị trần chặn
     const ch1TonIt = k.ut === 1 && k.tonDau < 4;       // CH 1 chỉ ưu tiên khi tồn từ 4
     if (!ch1TonIt) {
       if (k.daLay + sl <= tranCH(k.tonDau)) return h;  // còn trong mức
@@ -785,17 +784,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const tong = new Map();
       ct.forEach(r => { if (r[3] !== 'THIẾU') tong.set(r[1], (tong.get(r[1]) || 0) + r[2]); });
       const ma = [...tong].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
-      const aoa = [CHI_TIET.concat(['', 'Mã (SKU)', 'Tổng SL lấy'])];
+      const dem = ct.map(r => tong.get(r[1]) || 0);
+      const ghepCot = r => r.slice(0, 8).concat([''], r.slice(8)); // chèn cột ĐẾM MÃ trước Cảnh báo
+      const aoa = [ghepCot(CHI_TIET).concat(['', 'Mã (SKU)', 'Tổng SL lấy'])];
+      aoa[0][8] = 'ĐẾM MÃ';
       for (let i = 0; i < Math.max(ct.length, ma.length + 1); i++) {
-        const trai = ct[i] || CHI_TIET.map(() => '');
+        const trai = ghepCot(ct[i] || CHI_TIET.map(() => ''));
         aoa.push(trai.concat(['', i === 0 ? 'TỔNG TẤT CẢ' : ma[i - 1] ? ma[i - 1][0] : '', '']));
       }
-      const ws2 = them('Chi tiết lấy kho', aoa, [15, 22, 7, 12, 18, 7, 16, 18, 38, 3, 24, 12]);
-      ws2['!autofilter'] = { ref: `A1:I${cuoi}` };
+      const ws2 = them('Chi tiết lấy kho', aoa, [15, 22, 7, 12, 18, 7, 16, 18, 10, 38, 3, 24, 12]);
+      ws2['!autofilter'] = { ref: `A1:J${cuoi}` };
       if (ct.length) {
         const dk = `$D$2:$D$${cuoi},"<>THIẾU"`;
-        ws2.L2 = { t: 'n', v: ma.reduce((a, b) => a + b[1], 0), f: `SUMIFS($C$2:$C$${cuoi},${dk})` };
-        ma.forEach(([, n], i) => ws2['L' + (i + 3)] = { t: 'n', v: n, f: `SUMIFS($C$2:$C$${cuoi},$B$2:$B$${cuoi},K${i + 3},${dk})` });
+        // Mỗi dòng: tổng số lượng của cùng SKU, lọc theo SKU là thấy mã này lấy ở những kho nào
+        dem.forEach((n, i) => ws2['I' + (i + 2)] = { t: 'n', v: n, f: `SUMIFS($C$2:$C$${cuoi},$B$2:$B$${cuoi},B${i + 2},${dk})` });
+        ws2.M2 = { t: 'n', v: ma.reduce((a, b) => a + b[1], 0), f: `SUMIFS($C$2:$C$${cuoi},${dk})` };
+        ma.forEach(([, n], i) => ws2['M' + (i + 3)] = { t: 'n', v: n, f: `SUMIFS($C$2:$C$${cuoi},$B$2:$B$${cuoi},L${i + 3},${dk})` });
       }
     }
     them('Gọi xác nhận', [['STT khách', 'Số điện thoại', 'Tên', 'Lý do', 'Mã đơn hàng', 'Ngày đặt', 'SKU', 'SL', 'Tình trạng', 'Thanh toán', 'Ghi chú'], ...kq.goiXacNhan],
