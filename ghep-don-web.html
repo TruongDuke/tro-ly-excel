@@ -74,7 +74,8 @@
   </div>
 
   <div class="tuy">
-    <label>Gọi xác nhận: đơn từ <input type="number" id="nguong" value="3" min="2"> sản phẩm trở lên</label>,
+    <label>Gọi xác nhận: dòng có số lượng từ <input type="number" id="nguong" value="2" min="2"></label>,
+    <label>đơn từ <input type="number" id="nguongsp" value="2" min="2"> sản phẩm khác nhau</label>,
     <label>xét trong <input type="number" id="ngay" value="5" min="1"> ngày gần nhất</label>
   </div>
 
@@ -473,14 +474,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /* ---------- Đơn cần gọi xác nhận ---------- */
   const ngayVN = t => Math.floor((t + 7 * 3600e3) / 864e5);
-  function locGoi(tatCa, nguongSL, soNgay) {
+  function locGoi(tatCa, nguongSL, soNgay, nguongSP) {
     const moiNhat = tatCa.reduce((m, d) => Math.max(m, ngayVN(d.t)), 0);
     const trongKy = d => ngayVN(d.t) > moiNhat - soNgay;
     const canGoiTT = d => d.moi && !!thanhToan(d).goi;
-    const slDon = new Map(), theoSdt = new Map(), nhanDon = new Map();
+    const slDon = new Map(), maxDong = new Map(), spDon = new Map(), theoSdt = new Map(), nhanDon = new Map();
     for (const d of tatCa) {
       if (!trongKy(d) && !canGoiTT(d)) continue;
       slDon.set(d.ma, (slDon.get(d.ma) || 0) + d.sl);
+      maxDong.set(d.ma, Math.max(maxDong.get(d.ma) || 0, d.sl));
+      if (!spDon.has(d.ma)) spDon.set(d.ma, new Set());
+      spDon.get(d.ma).add(khoaSku(d.sku));
       const k = d.sdt || 'đơn ' + d.ma;
       if (!theoSdt.has(k)) theoSdt.set(k, []);
       theoSdt.get(k).push(d);
@@ -490,7 +494,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (!ds.some(d => d.moi)) continue; // chỉ có đơn đã xử lý thì không cần gọi lại
       const ky = ds.filter(trongKy);
       const lyDo = [];
-      let skuTrung = [], cacDon = new Set(), donLon = [];
+      let skuTrung = [], cacDon = new Set(), donLon = [], donNhieuSP = [];
       if (ky.some(d => d.moi)) {
         cacDon = new Set(ky.map(d => d.ma));
         const donCuaSku = new Map();
@@ -500,16 +504,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           donCuaSku.get(s).add(d.ma);
         }
         skuTrung = [...donCuaSku].filter(([, v]) => v.size > 1);
-        donLon = [...cacDon].filter(m => slDon.get(m) >= nguongSL);
+        donLon = [...cacDon].filter(m => maxDong.get(m) >= nguongSL); // có dòng số lượng từ 2 trở lên
+        donNhieuSP = [...cacDon].filter(m => spDon.get(m).size >= nguongSP);
         if (skuTrung.length) lyDo.push('Đặt trùng mã ' + skuTrung.map(([s]) => s).join(', '));
         if (cacDon.size > 1) lyDo.push(cacDon.size + ' đơn cùng số');
-        if (donLon.length) lyDo.push('SL nhiều: ' + donLon.map(m => m + ' (' + slDon.get(m) + ')').join(', '));
+        if (donLon.length) lyDo.push('SL nhiều: ' + donLon.map(m => m + ' (' + maxDong.get(m) + ')').join(', '));
+        if (donNhieuSP.length) lyDo.push('Đơn nhiều SP: ' + donNhieuSP.map(m => m + ' (' + spDon.get(m).size + ' SP)').join(', '));
         const donTrung = new Set(skuTrung.flatMap(([, v]) => [...v]));
         for (const m of cacDon) {
           const n = [];
           if (donTrung.has(m)) n.push('Gọi đặt trùng mã');
           else if (cacDon.size > 1) n.push('Gọi nhiều đơn');
           if (donLon.includes(m)) n.push('Gọi SL nhiều');
+          if (donNhieuSP.includes(m)) n.push('Gọi đơn nhiều sp');
           nhanDon.set(m, n);
         }
       }
@@ -555,7 +562,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // cacFile: [{ten, rows}], tonRows: sheet tồn
   // tuyChon: {moc: {idDãy: "mã đã xử lý cuối"}, nguongSL, soNgay, san: {bac: "dòng dán", nam: "dòng dán"}}
   function xuLy(cacFile, tonRows, tuyChon) {
-    const { moc = {}, nguongSL = 3, soNgay = 5, san = {}, phien = {} } = tuyChon || {};
+    const { moc = {}, nguongSL = 2, nguongSP = 2, soNgay = 5, san = {}, phien = {} } = tuyChon || {};
     const { ton, loi, sizeCuaSku, moiSku } = docTon(tonRows);
 
     // Hàng đã lấy ở các lần chạy trước (web, các đợt sàn) thì trừ đi trước khi lấy tiếp
@@ -588,7 +595,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       d.size = d.loai === 'Sapo' ? timSize(d, sizeCuaSku) : timSize(d, sizeCuaSku) || d.size;
     }
     const dong = tatCa.filter(d => d.moi);
-    const { nhom: nhomGoi, nhanDon } = locGoi(tatCa, nguongSL, soNgay);
+    const { nhom: nhomGoi, nhanDon } = locGoi(tatCa, nguongSL, soNgay, nguongSP);
 
     // Đơn đặt trước được giữ hàng trước
     const hangDoi = [...dong].sort((a, b) => a.t - b.t || a.ma.localeCompare(b.ma) || a.thuTu - b.thuTu);
@@ -899,7 +906,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   ganO($('oTon'), $('fTon'), chonTon);
   window.addEventListener('dragover', e => e.preventDefault());
   window.addEventListener('drop', e => e.preventDefault());
-  ['nguong', 'ngay', 'sanbac', 'sannam'].forEach(id => $(id).addEventListener('input', capNhat));
+  ['nguong', 'nguongsp', 'ngay', 'sanbac', 'sannam'].forEach(id => $(id).addEventListener('input', capNhat));
 
   const doi = () => new Promise(r => setTimeout(r, 50));
   $('chay').addEventListener('click', async () => {
@@ -912,7 +919,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const moc = {};
       $('moc').querySelectorAll('input').forEach(i => moc[i.dataset.id] = i.value);
       const dungPhien = phien && phien.ton === dauTon() ? phien : null;
-      const kq = GhepDon.xuLy(cacFile || [], tonRows, { nguongSL: soO('nguong', 3, 2), soNgay: soO('ngay', 5, 1), moc,
+      const kq = GhepDon.xuLy(cacFile || [], tonRows, { nguongSL: soO('nguong', 2, 2), nguongSP: soO('nguongsp', 2, 2), soNgay: soO('ngay', 5, 1), moc,
         san: { bac: $('sanbac').value, nam: $('sannam').value }, phien: dungPhien || {} });
       phien = Object.assign({ ton: dauTon(), luc: Date.now() }, kq.phienMoi);
       luuMay();
