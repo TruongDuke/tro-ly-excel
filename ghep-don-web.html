@@ -170,6 +170,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   };
 
   const chu = v => (v === null || v === undefined) ? '' : String(v).trim();
+  // Tiêu đề cột: bỏ dấu, chữ thường, gộp khoảng trắng ("uu tiên" = "uu tien", "Tỉnh" = "tinh")
+  const tieuDe = v => chu(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\s+/g, ' ').toLowerCase();
   function chuanTinh(v) {
     let s = chu(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
       .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim()
@@ -207,12 +209,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /* ---------- Đọc file tồn ---------- */
   // rows: mảng 2 chiều của sheet tồn, dòng đầu là tiêu đề
   function docTon(rows) {
-    const h = (rows[0] || []).map(x => chu(x).toLowerCase());
+    const h = (rows[0] || []).map(tieuDe);
     const cot = ten => h.indexOf(ten);
-    const c = { sku: cot('sku'), ton: cot('cuối kỳ'), kho: cot('mã kho'), ut: cot('uu tien'), tinh: cot('tinh') };
+    const c = { sku: cot('sku'), ton: cot('cuoi ky'), kho: cot('ma kho'), ut: cot('uu tien'), tinh: cot('tinh') };
     const thieu = Object.entries(c).filter(([, i]) => i < 0).map(([k]) => k);
     if (thieu.length) throw new Error('File tồn thiếu cột (cần: sku, Cuối Kỳ, Mã Kho, uu tien, tinh).');
-    const ton = new Map(), sizeCuaSku = new Map(), moiSku = new Set(), cotSize = cot('kích cỡ');
+    const ton = new Map(), sizeCuaSku = new Map(), moiSku = new Set(), cotSize = cot('kich co');
     const loi = [];
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
@@ -746,7 +748,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // Đơn web không dùng sheet "Sàn + tiktok"
     for (const n of ten.filter(n => !/s[aà]n|tiktok/i.test(n.normalize('NFC')))) {
       const dau = XLSX.read(buf, { type: 'array', sheets: n, sheetRows: 1, dense: true }).Sheets[n];
-      const h = (sheetThanhMang(XLSX, dau)[0] || []).map(x => chu(x).toLowerCase());
+      const h = (sheetThanhMang(XLSX, dau)[0] || []).map(tieuDe);
       if (h.includes('sku') && h.includes('uu tien')) {
         return sheetThanhMang(XLSX, XLSX.read(buf, { type: 'array', sheets: n, dense: true }).Sheets[n]);
       }
