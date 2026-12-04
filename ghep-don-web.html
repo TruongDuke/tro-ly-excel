@@ -680,9 +680,28 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     ])));
 
     // Hàng phải lấy ở kho OL (5: miền Bắc, 7: miền Nam), gộp cả sàn và web
-    const ghiOL = (dich, phan, maDon, phapNhan, sku, nguon) => phan.forEach(p => {
+    // Tình trạng từng đơn so với kho OL: ĐỦ khi mọi dòng của đơn đều lấy đủ số lượng ở kho OL đó
+    const OL_UT = { bac: 5, nam: 7 };
+    const tinhTrangDon = (dongs, khoaDon) => {
+      const nhom = new Map();
+      dongs.forEach(d => { const k = khoaDon(d); if (!nhom.has(k)) nhom.set(k, []); nhom.get(k).push(d); });
+      const kq = new Map();
+      for (const [k, ds] of nhom) for (const mien of ['bac', 'nam']) {
+        const ut = OL_UT[mien];
+        if (!ds.some(d => d.phan.some(p => p.ut === ut))) continue;
+        const duOL = d => !(d.thieu > 0) && d.phan.reduce((a, p) => a + (p.ut === ut ? p.sl : 0), 0) === d.sl;
+        const chuaDu = ds.filter(d => !duOL(d));
+        const conLai = chuaDu.map(d => khoaSku(d.sku) + ': ' + d.phan.filter(p => p.ut !== ut).map(p => p.kho + ' x' + p.sl)
+          .concat(d.thieu > 0 ? ['THIẾU x' + d.thieu] : []).join(' + ')
+          + (d.phan.some(p => p.ut === ut) ? ' (phần còn lại)' : '')).join('; ');
+        kq.set(k + '|' + mien, { tt: chuaDu.length ? 'Thiếu' : 'Đủ', conLai, soMa: chuaDu.length ? chuaDu.length + '/' + ds.length : '' });
+      }
+      return kq;
+    };
+    const ghiOL = (dich, phan, maDon, phapNhan, sku, nguon, tt) => phan.forEach(p => {
       const mien = p.ut === 5 ? 'bac' : p.ut === 7 ? 'nam' : '';
-      if (mien) dich[mien].push([maDon, phapNhan, khoaSku(sku), p.sl, p.kho, nguon]);
+      const t = (tt && tt.get(mien)) || {};
+      if (mien) dich[mien].push([maDon, phapNhan, khoaSku(sku), p.sl, p.kho, nguon, t.tt || 'Đủ', t.conLai || '', t.soMa || '']);
     });
     const soSanh = (a, b) => a.localeCompare(b, 'en', { numeric: true });
     const sapOL = o => { for (const ds of Object.values(o)) ds.sort((a, b) => soSanh(a[4], b[4]) || soSanh(a[2], b[2]) || soSanh(a[0], b[0])); return o; };
@@ -691,9 +710,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     let webMoi = phien.web || { m: {}, ol: { bac: [], nam: [] } };
     if (coWeb) {
       webMoi = { m: {}, ol: { bac: [], nam: [] } };
+      const ttWeb = tinhTrangDon(xuat.filter(d => !d.huy), d => d.ma);
       for (const d of xuat) if (!d.huy) {
         lay(d.phan.map(p => ({ sku: khoaSku(d.sku), kho: p.kho, sl: p.sl })), webMoi.m);
-        ghiOL(webMoi.ol, d.phan, d.ma, '', d.sku, 'Web');
+        ghiOL(webMoi.ol, d.phan, d.ma, '', d.sku, 'Web', new Map(['bac', 'nam'].map(m => [m, ttWeb.get(d.ma + '|' + m)])));
       }
     }
     // Từng đợt sàn của lần này
@@ -701,9 +721,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (const [mien, h] of [['bac', hBac], ['nam', hNam]]) {
       if (!kqSan[mien].length) continue;
       const b = { h, mien, m: {}, ol: { bac: [], nam: [] } };
+      const khoaSan = r => r.maDon || 'dòng ' + r.dong;
+      const ttSan = tinhTrangDon(kqSan[mien].filter(r => r.loai === 'ok'), khoaSan);
       for (const r of kqSan[mien]) {
         lay(r.phan.map(p => ({ sku: khoaSku(r.sku), kho: p.kho, sl: p.sl })), b.m);
-        ghiOL(b.ol, r.phan, r.maDon, r.phapNhan, r.sku, 'Sàn + TikTok');
+        ghiOL(b.ol, r.phan, r.maDon, r.phapNhan, r.sku, 'Sàn + TikTok', new Map(['bac', 'nam'].map(m => [m, ttSan.get(khoaSan(r) + '|' + m)])));
       }
       dotMoi.push(b);
     }
@@ -829,25 +851,37 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // File lấy hàng kho OL: bên trái là từng dòng, bên phải là cột phụ cộng tổng theo mã
   function taoFileOL(XLSX, kq) {
     const wb = XLSX.utils.book_new();
+    const soSanh = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
     for (const [mien, ten] of [['bac', 'Miền Bắc'], ['nam', 'Miền Nam']]) {
-      const ds = kq.layOL[mien];
-      const tong = new Map();
-      ds.forEach(r => tong.set(r[2], (tong.get(r[2]) || 0) + r[3]));
-      const ma = [...tong].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
-      const cuoi = ds.length + 1, soDong = Math.max(ds.length, ma.length + 1);
-      const aoa = [['Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Kho lấy', 'Nguồn', '', 'Mã (SKU)', 'Tổng SL']];
-      for (let i = 0; i < soDong; i++) {
-        const trai = ds[i] || ['', '', '', '', '', ''];
-        const phai = i === 0 ? ['TỔNG KHO OL ' + ten.toUpperCase(), ''] : ma[i - 1] ? [ma[i - 1][0], ''] : ['', ''];
-        aoa.push(trai.concat([''], phai));
+      const tatCa = kq.layOL[mien];
+      for (const [loai, tieuDe] of [['Đủ', 'Đủ hàng'], ['Thiếu', 'Thiếu hàng']]) {
+        const thieu = loai === 'Thiếu';
+        // dòng cũ lưu từ phiên trước chưa có tình trạng thì coi là Đủ
+        const ds = tatCa.filter(r => (r[6] || 'Đủ') === loai);
+        if (thieu) ds.sort((a, b) => soSanh(a[0], b[0]) || soSanh(a[2], b[2]));
+        const tong = new Map();
+        ds.forEach(r => tong.set(r[2], (tong.get(r[2]) || 0) + r[3]));
+        const ma = [...tong].sort((a, b) => soSanh(a[0], b[0]));
+        const cuoi = ds.length + 1, soDong = Math.max(ds.length, ma.length + 1);
+        const cotMa = thieu ? 'J' : 'H', cotTong = thieu ? 'K' : 'I';
+        const dau = ['Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Kho lấy', 'Nguồn']
+          .concat(thieu ? ['Số mã chưa đủ / tổng số mã', 'Phần còn lại phải lấy ở', ''] : ['']).concat(['Mã (SKU)', 'Tổng SL']);
+        const aoa = [dau];
+        for (let i = 0; i < soDong; i++) {
+          const r = ds[i];
+          const trai = r ? (thieu ? [r[0], r[1], r[2], r[3], r[4], r[5], r[8] || '', r[7] || '', ''] : r.slice(0, 6).concat([''])) : (thieu ? Array(9).fill('') : Array(7).fill(''));
+          const phai = i === 0 ? ['TỔNG KHO OL ' + ten.toUpperCase() + ' - ' + tieuDe.toUpperCase(), ''] : ma[i - 1] ? [ma[i - 1][0], ''] : ['', ''];
+          aoa.push(trai.concat(phai));
+        }
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        if (ds.length) {
+          ws[cotTong + '2'] = { t: 'n', v: ds.reduce((a, r) => a + r[3], 0), f: `SUM(D2:D${cuoi})` };
+          ma.forEach(([, n], i) => ws[cotTong + (i + 3)] = { t: 'n', v: n, f: `SUMIF($C$2:$C$${cuoi},${cotMa}${i + 3},$D$2:$D$${cuoi})` });
+        } else ws[cotTong + '2'] = { t: 'n', v: 0 };
+        ws['!cols'] = (thieu ? [22, 11, 22, 6, 11, 14, 14, 60, 3, 36, 9] : [22, 11, 22, 6, 11, 14, 3, 36, 9]).map(wch => ({ wch }));
+        ws['!autofilter'] = { ref: 'A1:' + String.fromCharCode(65 + (thieu ? 7 : 5)) + Math.max(cuoi, 2) };
+        XLSX.utils.book_append_sheet(wb, ws, 'OL ' + ten + ' - ' + tieuDe);
       }
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      if (ds.length) {
-        ws.I2 = { t: 'n', v: ds.reduce((s, r) => s + r[3], 0), f: `SUM(D2:D${cuoi})` };
-        ma.forEach(([, n], i) => ws['I' + (i + 3)] = { t: 'n', v: n, f: `SUMIF($C$2:$C$${cuoi},H${i + 3},$D$2:$D$${cuoi})` });
-      } else ws.I2 = { t: 'n', v: 0 };
-      ws['!cols'] = [22, 11, 22, 6, 11, 14, 3, 32, 9].map(wch => ({ wch }));
-      XLSX.utils.book_append_sheet(wb, ws, 'OL ' + ten);
     }
     return XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true });
   }
