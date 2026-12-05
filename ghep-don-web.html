@@ -373,6 +373,36 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     pttt: ['Phương thức thanh toán', 'Payment Method'],
     tttt: ['Tình trạng thanh toán', 'Finacial Status']
   };
+  // Thông tin xuất hóa đơn: Sapo ở cột "Chú thích", Haravan ở cột "Thuộc tính"
+  // ("Xuất hóa đơn: có, Tên công ty: ..., Mã số thuế: ..." hoặc "invoice : không"/trống), kèm ghi chú khách tự gõ
+  const KHOA_HD = ['Xuất hóa đơn', 'Tên công ty', 'Địa chỉ công ty', 'Mã số thuế', 'Email nhận hóa đơn', 'invoice'];
+  function docKhoaHD(t) {
+    const kq = {};
+    const ten = KHOA_HD.join('|');
+    const re = new RegExp('(' + ten + ')\\s*:\\s*([\\s\\S]*?)(?=[,\\n]?\\s*(?:' + ten + ')\\s*:|[,\\s]*$)', 'gi');
+    let m;
+    while ((m = re.exec(t))) { const k = KHOA_HD.find(x => x.toLowerCase() === m[1].toLowerCase()); if (!(k in kq)) kq[k] = m[2].replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim(); }
+    return kq;
+  }
+  const GHI_CHU_HD = /(^|[^a-z])mst([^a-z]|$)|mã số thuế|(^|[^a-z])vat([^a-z]|$)|xuất\s*(hóa|hoá)\s*đơn|xuất\s*hđ|lấy\s*(hóa|hoá)\s*đơn|(hóa|hoá)\s*đơn\s*(đỏ|công ty)/i;
+  function phanTichHoaDon(thuocTinh, ghiChu) {
+    const t = chu(thuocTinh).normalize('NFC'), gc = chu(ghiChu).normalize('NFC');
+    const k = docKhoaHD(t);
+    const coHD = /^(có|co|yes|true)\b/i.test(k['Xuất hóa đơn'] || k.invoice || '') || (!!k['Mã số thuế'] && !/^(không|khong|no)\b/i.test(k['Xuất hóa đơn'] || k.invoice || 'có'));
+    const khongHD = /^(không|khong|no)\b/i.test(k['Xuất hóa đơn'] || k.invoice || '');
+    const nhacGhiChu = GHI_CHU_HD.test(gc);
+    if (!coHD && !nhacGhiChu) return null;
+    return {
+      loai: coHD ? 'co' : (khongHD ? 'xung' : 'nhac'),
+      congTy: k['Tên công ty'] || '', mst: k['Mã số thuế'] || '', diaChi: k['Địa chỉ công ty'] || '', email: k['Email nhận hóa đơn'] || '',
+      ghiChu: nhacGhiChu ? gc : ''
+    };
+  }
+  const NHAN_HD = {
+    co: 'XUẤT HÓA ĐƠN',
+    xung: 'Chú thích KHÔNG xuất HĐ nhưng ghi chú có nhắc MST/hóa đơn – hỏi lại khách',
+    nhac: 'Ghi chú có nhắc MST/hóa đơn – kiểm tra'
+  };
   function docDon(rows, tenFile) {
     const h = (rows[0] || []).map(x => chu(x).normalize('NFC'));
     const idx = ten => h.findIndex(c => c === ten || c.endsWith('(' + ten + ')'));
@@ -401,6 +431,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         d.tinhNhan = g(r, 'Tỉnh/Thành phố nhận hàng') || d.tinhTT;
         d.huy = g(r, 'Trạng thái hủy').toLowerCase() === 'yes';
       }
+      d.hd = phanTichHoaDon(g(r, sapo ? 'Note Attributes' : 'Thuộc tính'), d.ghiChu);
       d.t = thoiGian(d.ngay);
       d.pttt = d.pttt.normalize('NFC');
       d.tttt = d.tttt.normalize('NFC');
@@ -594,6 +625,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     const { tatCa, trung, huy, thongKeFile, soFile } = gomDon(cacFile);
     const moiDon = tatCa.concat(huy);
+    {
+      const hdCua = new Map();
+      const uuTien = { co: 3, xung: 2, nhac: 1 };
+      moiDon.forEach(d => { if (d.hd && (!hdCua.has(d.ma) || uuTien[d.hd.loai] > uuTien[hdCua.get(d.ma).loai])) hdCua.set(d.ma, d.hd); });
+      moiDon.forEach(d => { d.hd = hdCua.get(d.ma) || null; });
+    }
 
     const mocCua = new Map(); // mã đơn dạng số -> mốc đã xử lý của dãy đó
     for (const day of timDayMa(moiDon)) {
@@ -638,7 +675,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         continue;
       }
       const tt = thanhToan(d);
-      const goi = [tt.nhan].concat(nhanDon.get(d.ma) || []).filter(Boolean).join(' + ');
+      const goi = [tt.nhan, d.hd ? NHAN_HD[d.hd.loai] : ''].concat(nhanDon.get(d.ma) || []).filter(Boolean).join(' + ');
       if (tt.la) kiemTra.push(['Thanh toán lạ', d.ma, d.sku, d.sl, d.tinhNhan, d.pttt + ' / ' + d.tttt]);
       if (!d.tinhNhan) kiemTra.push(['Thiếu tỉnh nhận', d.ma, d.sku, d.sl, '', 'Đang lấy kho như đơn miền Bắc']);
       const tach = d.phan.length + (d.thieu > 0 ? 1 : 0) > 1;
@@ -654,6 +691,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         chiTiet.push([d.ma, d.sku, d.thieu, 'THIẾU', '', '', '', d.tinhNhan, lyDo]);
         kiemTra.push(['Thiếu hàng', d.ma, d.sku, d.thieu, d.tinhNhan, lyDo]);
       }
+    }
+    const hoaDon = [], daCoHD = new Set();
+    for (const d of xuat) if (!d.huy && d.hd && !daCoHD.has(d.ma)) {
+      daCoHD.add(d.ma);
+      hoaDon.push([d.ma, d.ten, d.sdt, d.tinhNhan, NHAN_HD[d.hd.loai], d.hd.congTy, d.hd.mst, d.hd.diaChi, d.hd.email, d.hd.ghiChu]);
     }
     const dongSan = [];
     for (const [mien, ten] of [['bac', 'Miền Bắc'], ['nam', 'Miền Nam']]) {
@@ -737,7 +779,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const demDon = ds => new Set(ds.map(d => d.ma)).size;
     const sanOk = kqSan.bac.concat(kqSan.nam);
     return {
-      tieuDe: MAU, ketQua, chiTiet, kiemTra, thongKeFile, goiXacNhan, san: kqSan, dongSan, layOL, layOLCong, phienMoi,
+      tieuDe: MAU, ketQua, chiTiet, kiemTra, thongKeFile, goiXacNhan, hoaDon, san: kqSan, dongSan, layOL, layOLCong, phienMoi,
       tong: {
         file: soFile,
         khachCanGoi: nhomGoi.length,
@@ -753,6 +795,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         daLaySan: phienMoi.san.reduce((a, b) => a + tongSL(b.m), 0),
         sanDong: sanOk.filter(r => r.loai === 'ok').length,
         sanThieuMaDon: sanOk.filter(r => r.loai === 'ok' && !r.maDon).length,
+        hoaDon: hoaDon.filter(r => r[4] === NHAN_HD.co).length,
+        hoaDonKiemTra: hoaDon.filter(r => r[4] !== NHAN_HD.co).length,
         olBac: layOL.bac.reduce((s, r) => s + r[3], 0),
         olNam: layOL.nam.reduce((s, r) => s + r[3], 0),
         sanThieu: sanOk.reduce((s, r) => s + r.thieu, 0),
@@ -836,6 +880,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     them('Gọi xác nhận', [['STT khách', 'Số điện thoại', 'Tên', 'Lý do', 'Mã đơn hàng', 'Ngày đặt', 'SKU', 'SL', 'Tình trạng', 'Thanh toán', 'Ghi chú'], ...kq.goiXacNhan],
       [10, 14, 22, 50, 14, 26, 20, 6, 11, 18, 30]);
+    if (kq.hoaDon && kq.hoaDon.length) them('Xuất hóa đơn', [['Mã đơn hàng', 'Tên khách', 'SĐT', 'Tỉnh nhận', 'Cảnh báo', 'Tên công ty', 'Mã số thuế', 'Địa chỉ công ty', 'Email nhận hóa đơn', 'Ghi chú của khách'], ...kq.hoaDon], [15, 22, 13, 16, 30, 38, 16, 48, 30, 40]);
     if (kq.dongSan.length) {
       const ds = kq.dongSan, cuoi = ds.length + 1;
       const w3 = them('Sàn + TikTok', [['Miền', 'Dòng dán', 'Mã đơn hàng', 'Pháp nhân', 'SKU', 'SL', 'Mã kho lấy', 'ĐẾM MÃ', 'Tồn của mã (trước khi lấy)', 'Ghi chú'], ...ds], [11, 9, 22, 11, 22, 6, 34, 9, 16, 34]);
@@ -1012,6 +1057,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       ketQuaXlsx = GhepDon.taoExcel(XLSX, kq);
       const t = kq.tong;
       const cau = ['Xong.'];
+      if (t.hoaDon || t.hoaDonKiemTra) cau.push(`Xuất hóa đơn: ${t.hoaDon} đơn (nhãn "XUẤT HÓA ĐƠN" ở cột Gọi + Lý do, chi tiết ở sheet Xuất hóa đơn)${t.hoaDonKiemTra ? `; ${t.hoaDonKiemTra} đơn có ghi chú nhắc MST/hóa đơn cần kiểm tra` : ''}.`);
       if (chiSan) cau.push('Đơn web đã lấy từ trước nên giữ nguyên, lần này chỉ lấy sàn + TikTok.');
       if (t.file) cau.push(`Web: ${t.file} file, ${t.don} đơn mới, ${t.sp} sản phẩm, ${t.huy} đơn huỷ. Đơn đã xử lý bỏ qua: ${t.donDaXuLy}. Khách cần gọi xác nhận: ${t.khachCanGoi}. Thiếu hàng: ${t.thieu}. Dòng phải tách kho: ${t.tach}. Đơn trùng đã bỏ: ${t.trung} dòng.`);
       if (kq.dongSan.length) cau.push(`Sàn + TikTok: ${t.sanDong} dòng lấy kho, thiếu ${t.sanThieu} sản phẩm, ${t.sanSai} dòng không đọc được.`);
