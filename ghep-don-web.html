@@ -91,7 +91,7 @@
     <summary>Thứ tự lấy kho đang áp dụng</summary>
     <p><b>Đơn web miền Bắc, miền Trung:</b> CH cùng tỉnh còn từ 2 cái → kho OL (5) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
     <p><b>Đơn web Hà Nội:</b> như trên, bỏ bước CH cùng tỉnh.</p>
-    <p><b>Đơn web miền Nam:</b> CH cùng tỉnh còn từ 2 cái (không tính kho 8) → kho OL Sài Gòn (7) → CH Sài Gòn (8 rồi 2) → kho OL Hà Nội (5) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
+    <p><b>Đơn web miền Nam:</b> kho OL Sài Gòn (7) → kho 8 → CH miền Nam (cùng tỉnh khách trước, rồi các tỉnh cùng miền) → kho OL Hà Nội (5) → kho 6 → kho 4 → CH 0 → CH 1 → CH 2 (gần khách trước) → các kho còn lại.</p>
     <p><b>Sàn + TikTok miền Bắc:</b> 5 → 6 → 4 → 0 → 1. <b>Miền Nam:</b> 7 → 8. Hết các kho này thì báo thiếu.</p>
     <p><b>Dàn đều cửa hàng (0, 1, 2, 8):</b> mỗi mã chỉ lấy tối đa ở một cửa hàng theo tồn của mã đó: còn 1–3 lấy 1, còn 4–5 lấy 2, còn 6–9 lấy 3, từ 10 lấy 4. Cùng mức ưu tiên thì lấy lần lượt từng cửa hàng. Đủ mức rồi thì lấy thêm ở cửa hàng còn từ 3, sau đó mới sang mức tiếp theo. CH 1 được ưu tiên khi tồn từ 4. Hết các nơi trên mới lấy nốt ở chỗ còn hàng. Kho OL và kho tổng không giới hạn.</p>
     <p><b>Kho còn 1 cái:</b> trừ hai kho OL (lấy đến cái cuối), kho còn 1 cái được xếp sau mọi kho còn từ 2 cái; chỉ khi nơi nào cũng còn 1 mới lấy theo thứ tự ưu tiên thường.</p>
@@ -244,12 +244,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function hang(k, tinhKhach, sl) {
     const mienKhach = vung(tinhKhach), mienKho = vung(k.tinhChuan);
     const nam = mienKhach === 'nam';
-    // CH cùng tỉnh khách còn từ 2 cái. Khách Hà Nội thì lấy kho OL trước; kho 8 luôn sau kho 7.
-    if ([0, 1, 2].includes(k.ut) && tinhKhach !== 'ha noi' && k.tinhChuan === tinhKhach && k.ton >= 2) return 1;
+    // Miền Bắc/Trung: CH cùng tỉnh khách còn từ 2 cái đi đầu (khách Hà Nội thì lấy kho OL trước).
+    // Miền Nam: kho OL Sài Gòn (7) trước hết, rồi kho 8, rồi CH miền Nam (cùng tỉnh trước), kể cả khi CH cùng tỉnh còn nhiều.
+    if (!nam && [0, 1, 2].includes(k.ut) && tinhKhach !== 'ha noi' && k.tinhChuan === tinhKhach && k.ton >= 2) return 1;
     if (k.ut === (nam ? 7 : 5)) return 2;                       // kho OL của miền
-    if (nam && k.tinhChuan === 'ho chi minh') {                 // CH Sài Gòn: 8 rồi 2
+    if (nam) {
       if (k.ut === 8) return 3;
-      if (k.ut === 2) return 3.5;
+      if (k.ut === 2 && mienKho === 'nam') return k.tinhChuan === tinhKhach ? 3.5 : 3.6;
     }
     if (nam && k.ut === 5) return 3.8;                          // khách miền Nam: OL Hà Nội sau OL SG + CH Sài Gòn, trước kho 6, 4
     if (k.ut === 6) return 4;
@@ -273,7 +274,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const tranCH = tonDau => tonDau >= 10 ? 4 : tonDau >= 6 ? 3 : tonDau >= 4 ? 2 : 1;
   // h: bước theo thứ tự ưu tiên; trả về bước sau khi tính đến mức tối đa
   function buocDanDeu(k, h, sl) {
-    if (!CUA_HANG.includes(k.ut) || h === 1) return h; // CH cùng tỉnh khách: không bị trần chặn
+    if (!CUA_HANG.includes(k.ut) || h === 1 || h === 3.5) return h; // CH cùng tỉnh khách: không bị trần chặn
     const ch1TonIt = k.ut === 1 && k.tonDau < 4;       // CH 1 chỉ ưu tiên khi tồn từ 4
     if (!ch1TonIt) {
       if (k.daLay + sl <= tranCH(k.tonDau)) return h;  // còn trong mức
